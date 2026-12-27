@@ -1,0 +1,17 @@
+{
+  "name": "E&C QR Attendance",
+  "short_name": "QR Attendance",
+  "description": "QR attendance scanner, Dept. of E&C, Govt. Polytechnic, Holenarasipura",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1a3d7c",
+  "theme_color": "#1a3d7c",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

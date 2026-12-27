@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>E&amp;C QR Attendance</title>
+<meta name="theme-color" content="#1a3d7c">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+  *{box-sizing:border-box}
+  body{font-family:Roboto,Arial,sans-serif;margin:0;background:#f3f4f6;color:#111;min-height:100vh}
+  header{background:#1a3d7c;color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;position:sticky;top:0;z-index:2}
+  .bar{display:flex;align-items:center;justify-content:space-between}
+  h1{font-size:19px;margin:0}
+  #sum{font-size:14px;margin-top:6px;min-height:18px}
+  #gear{background:none;border:1px solid #ffffff80;color:#fff;border-radius:8px;padding:8px 12px;font-size:14px}
+  #tabs{display:flex;gap:6px;margin-top:10px}
+  #tabs button{flex:1;padding:12px;font-size:16px;font-weight:bold;border:0;border-radius:8px;background:#ffffff26;color:#fff}
+  #tabs button.on{background:#fff;color:#1a3d7c}
+  main{padding:14px;max-width:560px;margin:auto}
+  .big{font-size:18px;border:0;border-radius:10px;padding:16px;width:100%;margin:6px 0;color:#fff;background:#1a73e8}
+  .grey{background:#5f6368}
+  #gps{border-radius:10px;padding:12px 14px;margin-bottom:8px;font-size:15px;color:#fff;background:#5f6368}
+  #cam{position:relative;display:none}
+  #video{width:100%;height:52vh;object-fit:cover;border-radius:10px;background:#000;display:block}
+  #cam i{position:absolute;left:50%;top:50%;width:56vw;height:56vw;max-width:260px;max-height:260px;transform:translate(-50%,-50%);border:3px solid #fff;border-radius:18px;pointer-events:none}
+  .row{display:flex;gap:8px;margin-top:8px}
+  .row input{flex:1;min-width:0;font-size:17px;padding:12px;border:1px solid #999;border-radius:10px;text-transform:uppercase}
+  .row button{font-size:17px;border:0;border-radius:10px;padding:12px 18px;color:#fff;background:#1a73e8}
+  #recent{margin-top:12px;font-size:14px}
+  #recent div{background:#fff;border-radius:8px;padding:9px 10px;margin:5px 0;border-left:6px solid #999}
+  #over{position:fixed;inset:0;display:none;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:24px;color:#fff;z-index:9;background:#5f6368}
+  #over small{font-size:17px;font-weight:bold}
+  #over h2{font-size:34px;margin:4px 0 10px}
+  #over img{width:120px;height:150px;object-fit:cover;border-radius:8px;border:3px solid #fff;margin-bottom:8px}
+  #oName{font-size:26px;font-weight:bold}#oId{font-size:20px;margin:4px 0 12px}
+  #oMsg{font-size:19px;line-height:1.4;max-width:520px}
+  #over button{background:#fff;color:#111;margin-top:24px;max-width:420px}
+  #over.in{background:#188038}#over.out{background:#1967d2}#over.warn{background:#b45309}#over.error{background:#c5221f}
+  #set{display:none}
+  #set section{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px}
+  #set h2{font-size:18px;margin:0 0 6px}
+  #set p{font-size:14px;line-height:1.45;margin:6px 0;color:#444}
+  #set textarea{width:100%;height:84px;font-size:14px;padding:10px;border:1px solid #999;border-radius:8px}
+  .res{font-size:15px;font-weight:bold;min-height:20px;margin-top:4px}
+  button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #fbbc04;outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar"><h1>E&amp;C QR Attendance</h1><button id="gear">Settings</button></div>
+  <div id="tabs"></div>
+  <div id="sum"></div>
+</header>
+
+<main id="home">
+  <div id="gps">Getting GPS location...</div>
+  <div id="cam"><video id="video" playsinline muted></video><i></i></div>
+  <button id="scan" class="big">Start scanning</button>
+  <button id="torch" class="big grey" style="display:none">Torch on / off</button>
+  <button id="install" class="big grey" style="display:none">Install this app on the phone</button>
+  <div class="row"><input id="manual" aria-label="Register number" placeholder="Or type register no" autocomplete="off"><button id="mark">Mark</button></div>
+  <div id="recent"></div>
+</main>
+
+<main id="set">
+  <section><p>Open each class's Google Sheet, go to the <b>Phone Setup</b> tab, copy the <b>Location page</b> link and paste it here. The links stay only on this phone.</p></section>
+  <div id="boxes"></div>
+  <button id="save" class="big">Save and test links</button>
+  <button id="back" class="big grey">Back to scanner</button>
+</main>
+
+<div id="over" role="alertdialog" aria-live="assertive">
+  <small id="oClass"></small><h2 id="oTitle"></h2><img id="oPhoto" alt="Student photo" style="display:none">
+  <div id="oName"></div><div id="oId"></div><div id="oMsg"></div>
+  <button id="next" class="big">OK, scan next</button>
+</div>
+
+<script>
+/* To add a class, add a line here. */
+var CLASSES = [{ id: 'sem2', name: '2nd Sem' }, { id: 'sem4', name: '4th Sem' }];
+var STORE = 'ec_qr_attendance_v1';
+var $ = function (i) { return document.getElementById(i); };
+var S = { links: {}, cls: CLASSES[0].id };
+try { S = Object.assign(S, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch (e) {}
+function persist() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} }
+function cur() { return CLASSES.filter(function (c) { return c.id === S.cls; })[0] || CLASSES[0]; }
+
+/* Accepts any link from the Phone Setup tab; returns {url,key} or null */
+function readLink(t) {
+  var m = String(t || '').trim().match(/^(https:\/\/script\.google\.com\/(?:a\/macros\/[^\/?#]+|macros)\/s\/[\w-]+\/exec)\?(.*)$/);
+  var key = m && new URLSearchParams(m[2]).get('key');
+  return key ? { url: m[1], key: key } : null;
+}
+
+function api(cls, params) {
+  var l = readLink(S.links[cls]);
+  if (!l) return Promise.reject(new Error('nolink'));
+  var q = new URLSearchParams(Object.assign({ key: l.key }, params));
+  var ac = new AbortController(), t = setTimeout(function () { ac.abort(); }, 40000);
+  return fetch(l.url + '?' + q, { signal: ac.signal, cache: 'no-store' })
+    .then(function (r) { return r.json(); }).finally(function () { clearTimeout(t); });
+}
+
+/* ---------- Class switch and today's count ---------- */
+function drawTabs() {
+  $('tabs').textContent = '';
+  CLASSES.forEach(function (c) {
+    var b = document.createElement('button'); b.textContent = c.name;
+    b.className = c.id === cur().id ? 'on' : ''; b.setAttribute('aria-pressed', c.id === cur().id);
+    b.onclick = function () { if (busy) return; S.cls = c.id; persist(); lastCode = ''; drawTabs(); refresh(); };
+    $('tabs').appendChild(b);
+  });
+}
+function showSum(s) {
+  if (s) $('sum').textContent = 'IN only ' + s.inNow + '  |  IN & OUT ' + s.inOut + '  |  Scanned ' + s.total + ' of ' + s.roster +
+    (s.flagged ? '  |  Flagged ' + s.flagged : '');
+}
+function refresh() {
+  var id = cur().id;
+  if (!readLink(S.links[id])) { $('sum').textContent = 'No link saved for ' + cur().name + '. Open Settings.'; return; }
+  $('sum').textContent = 'Loading today\'s count...';
+  api(id, { api: 'ping' }).then(function (r) {
+    if (id !== cur().id) return;
+    if (r.ok) showSum(r.summary); else $('sum').textContent = 'Wrong link. Paste it again in Settings.';
+  }).catch(function () { if (id === cur().id) $('sum').textContent = 'Could not reach the sheet. Check the internet.'; });
+}
+
+/* ---------- GPS ---------- */
+var fix = null;
+function gps(c, t) { $('gps').style.background = c; $('gps').textContent = t; }
+function startGps() {
+  if (!navigator.geolocation) return gps('#c5221f', 'This phone has no GPS in the browser.');
+  navigator.geolocation.watchPosition(function (p) {
+    fix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy), at: Date.now() };
+    if (fix.acc <= 20) gps('#188038', 'GPS ready (accuracy ' + fix.acc + ' m)');
+    else gps('#b45309', 'GPS weak (accuracy ' + fix.acc + ' m). Wait near a window or outside before scanning.');
+  }, function (e) {
+    gps('#c5221f', e.code === 1 ? 'Location blocked. Allow Location for this app in the phone settings, then reopen it.'
+                                : 'No GPS yet. Turn on phone location.');
+  }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+}
+
+/* ---------- Camera ---------- */
+var stream = null, on = false, busy = false, lastCode = '', lastAt = 0, detector = null, wake = null;
+var video = $('video'), cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+
+function loadJsQR() {
+  if (window.jsQR) return Promise.resolve();
+  return new Promise(function (ok, no) {
+    var s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+    s.crossOrigin = 'anonymous'; s.onload = ok; s.onerror = no; document.head.appendChild(s);
+  });
+}
+async function prepareReader() {
+  try {
+    if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).indexOf('qr_code') > -1) {
+      detector = new BarcodeDetector({ formats: ['qr_code'] }); return;
+    }
+  } catch (e) {}
+  detector = null; await loadJsQR();
+}
+async function readFrame() {
+  if (detector) {
+    try { var c = await detector.detect(video); return c.length ? c[0].rawValue : ''; }
+    catch (e) { detector = null; await loadJsQR(); }
+  }
+  var k = Math.min(1, 800 / Math.max(video.videoWidth, video.videoHeight));
+  cv.width = video.videoWidth * k; cv.height = video.videoHeight * k;
+  cx.drawImage(video, 0, 0, cv.width, cv.height);
+  var d = cx.getImageData(0, 0, cv.width, cv.height), r = jsQR(d.data, d.width, d.height, { inversionAttempts: 'dontInvert' });
+  return r ? r.data : '';
+}
+async function startCam() {
+  $('scan').disabled = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
+    video.srcObject = stream; $('cam').style.display = 'block'; await video.play(); await prepareReader();
+    var t = stream.getVideoTracks()[0], caps = t.getCapabilities ? t.getCapabilities() : {};
+    $('torch').style.display = caps.torch ? 'block' : 'none';
+    on = true; $('scan').textContent = 'Stop camera'; $('scan').classList.add('grey');
+    try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+    loop();
+  } catch (e) {
+    stopCam();
+    show({ type: 'error', title: 'CAMERA NOT STARTED', message: e && e.name === 'NotAllowedError'
+      ? 'Allow Camera for this app in the phone settings, then try again.' : 'Close other apps using the camera, check the internet and try again.' });
+  }
+  $('scan').disabled = false;
+}
+function stopCam() {
+  on = false; if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+  stream = null; $('cam').style.display = 'none'; $('torch').style.display = 'none';
+  $('scan').textContent = 'Start scanning'; $('scan').classList.remove('grey');
+  if (wake) { wake.release().catch(function () {}); wake = null; }
+}
+async function loop() {
+  while (on) {
+    if (!busy && video.readyState >= 2) {
+      var code = '';
+      try { code = await readFrame(); } catch (e) {}
+      if (code && on && !busy && !(code === lastCode && Date.now() - lastAt < 4000)) submit(code);
+    }
+    await new Promise(function (r) { setTimeout(r, 120); });
+  }
+}
+var lit = false;
+$('torch').onclick = function () { lit = !lit; if (stream) stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: lit }] }).catch(function () {}); };
+
+/* ---------- One scan ---------- */
+function submit(raw) {
+  raw = String(raw || '').trim(); if (!raw || busy) return;
+  busy = true; lastCode = raw;
+  var c = cur(), p = { api: 'scan', id: raw };
+  if (fix && Date.now() - fix.at < 120000) { p.lat = fix.lat; p.lng = fix.lng; p.acc = fix.acc; }
+  if (navigator.vibrate) navigator.vibrate(60);
+  show({ type: 'wait', title: 'Recording...', id: raw }, c);
+  api(c.id, p).then(function (r) { show(r, c); showSum(r.summary); }).catch(function (e) {
+    show(e.message === 'nolink'
+      ? { type: 'error', title: 'NO LINK SAVED', message: 'Open Settings and paste the ' + c.name + ' link.' }
+      : { type: 'error', title: 'NO REPLY', id: raw, message: 'It may or may not be saved. Check the internet and scan the same card again now. "ALREADY IN" or "ALREADY IN & OUT" means it was saved.' }, c);
+  });
+}
+function show(r, c) {
+  var wait = r.type === 'wait'; busy = true;
+  $('over').className = wait ? '' : r.type; $('over').style.display = 'flex'; $('next').style.display = wait ? 'none' : 'block';
+  $('oClass').textContent = c ? c.name : ''; $('oTitle').textContent = r.title; $('oName').textContent = r.name || '';
+  $('oId').textContent = r.id || ''; $('oMsg').textContent = r.message || '';
+  var ok = r.photo && r.photo.indexOf('data:image/jpeg;base64,') === 0;
+  $('oPhoto').style.display = ok ? 'block' : 'none'; if (ok) $('oPhoto').src = r.photo; else $('oPhoto').removeAttribute('src');
+  if (wait) return;
+  sound(r.type === 'in' || r.type === 'out');
+  var d = document.createElement('div');
+  d.style.borderLeftColor = { in: '#188038', out: '#1967d2', warn: '#b45309', error: '#c5221f' }[r.type];
+  d.textContent = new Date().toTimeString().slice(0, 5) + '  ' + (c ? c.name + '  ' : '') + r.title + '  ' + (r.name || r.id || '');
+  $('recent').prepend(d); while ($('recent').children.length > 15) $('recent').lastChild.remove();
+}
+$('next').onclick = function () { $('over').style.display = 'none'; lastAt = Date.now(); busy = false; };
+$('mark').onclick = function () { var v = $('manual').value; $('manual').value = ''; submit(v); };
+$('manual').onkeydown = function (e) { if (e.key === 'Enter') $('mark').click(); };
+$('scan').onclick = function () { if (on) stopCam(); else startCam(); };
+
+var ac = null;
+function sound(ok) {
+  try {
+    if (navigator.vibrate) navigator.vibrate(ok ? 200 : [400, 150, 400, 150, 400]);
+    ac = ac || new AudioContext();
+    for (var i = 0; i < (ok ? 1 : 3); i++) {
+      var o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = ok ? 1000 : 300; g.gain.value = .3;
+      o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + i * .3); o.stop(ac.currentTime + i * .3 + .2);
+    }
+  } catch (e) {}
+}
+
+/* ---------- Settings ---------- */
+function openSet() {
+  stopCam(); $('home').style.display = 'none'; $('set').style.display = 'block'; $('boxes').textContent = '';
+  CLASSES.forEach(function (c) {
+    var s = document.createElement('section'), h = document.createElement('h2'), t = document.createElement('textarea'), r = document.createElement('div');
+    h.textContent = c.name; t.id = 'l_' + c.id; t.value = S.links[c.id] || ''; t.placeholder = 'https://script.google.com/macros/s/.../exec?key=...';
+    t.setAttribute('aria-label', c.name + ' link'); r.className = 'res'; r.id = 'r_' + c.id; s.append(h, t, r); $('boxes').appendChild(s);
+  });
+}
+$('gear').onclick = openSet;
+$('back').onclick = function () { $('set').style.display = 'none'; $('home').style.display = 'block'; refresh(); };
+$('save').onclick = function () {
+  CLASSES.forEach(function (c) {
+    var v = $('l_' + c.id).value.trim(), r = $('r_' + c.id), say = function (col, t) { r.style.color = col; r.textContent = t; };
+    if (!v) { delete S.links[c.id]; return say('#444', 'No link (not used)'); }
+    if (!readLink(v)) return say('#c5221f', 'Not saved: this is not a Phone Setup link.');
+    var twin = CLASSES.filter(function (o) { return o.id !== c.id && readLink($('l_' + o.id).value) && readLink($('l_' + o.id).value).url === readLink(v).url; })[0];
+    if (twin) return say('#c5221f', 'Not saved: same link as ' + twin.name + '. Copy it from the ' + c.name + ' sheet.');
+    S.links[c.id] = v; say('#444', 'Testing...');
+    api(c.id, { api: 'ping' }).then(function (a) {
+      if (a.ok) say('#188038', 'Connected: ' + a.summary.roster + ' students in the roster'); else say('#c5221f', 'Wrong key. Copy the link again.');
+    }).catch(function () { say('#c5221f', 'Saved, but no reply. Check the internet and that the web app access is "Anyone".'); });
+  });
+  persist();
+};
+
+/* ---------- Install and start ---------- */
+var ask = null;
+addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); ask = e; $('install').style.display = 'block'; });
+addEventListener('appinstalled', function () { $('install').style.display = 'none'; });
+$('install').onclick = function () { if (ask) { ask.prompt(); ask = null; $('install').style.display = 'none'; } };
+document.addEventListener('visibilitychange', function () { if (document.hidden && on) stopCam(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+drawTabs(); startGps();
+if (CLASSES.some(function (c) { return S.links[c.id]; })) refresh(); else openSet();
+</script>
+</body>
+</html>
